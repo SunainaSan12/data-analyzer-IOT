@@ -1,0 +1,208 @@
+version: '3.3'
+
+networks:
+  iot-network:
+    driver: bridge
+
+services:
+  # Zookeeper Service
+  zookeeper:
+    image: wurstmeister/zookeeper
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    networks:
+      - iot-network
+
+  # Kafka Service
+  kafka:
+    image: wurstmeister/kafka
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_ZOOKEEPER_CONNECT: "zookeeper:2181"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"  
+    depends_on:
+      - zookeeper
+    networks:
+      - iot-network
+
+  # Cassandra Datacenter 1 Seed Node
+  cassandra-1:
+    image: "cassandra:latest"
+    container_name: "cassandra-1"
+    ports:
+      - 7000:7000
+      - 9042:9042
+    networks:
+      - iot-network
+    environment:
+      - CASSANDRA_START_RPC=true
+      - CASSANDRA_RPC_ADDRESS=0.0.0.0
+      - CASSANDRA_LISTEN_ADDRESS=auto
+      - CASSANDRA_BROADCAST_ADDRESS=auto
+      - CASSANDRA_CLUSTER_NAME=my-cluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=my-datacenter-1
+      - CASSANDRA_SEEDS=cassandra-1,cassandra-3
+    volumes:
+      - cassandra-node-1:/var/lib/cassandra:rw
+    restart:
+      on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "nodetool status"]
+      interval: 2m
+      start_period: 2m
+      timeout: 10s
+      retries: 3
+
+  #Cassandra Datacenter 1 Non-Seed Node
+  cassandra-2:
+    image: "cassandra:latest"
+    container_name: "cassandra-2"
+    ports:
+      - 9043:9042
+    networks:
+      - iot-network
+    environment:
+      - CASSANDRA_START_RPC=true
+      - CASSANDRA_RPC_ADDRESS=0.0.0.0
+      - CASSANDRA_LISTEN_ADDRESS=auto
+      - CASSANDRA_BROADCAST_ADDRESS=auto
+      - CASSANDRA_CLUSTER_NAME=my-cluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=my-datacenter-1
+      - CASSANDRA_SEEDS=cassandra-1,cassandra-3
+    depends_on:
+      cassandra-1:
+        condition: service_healthy
+    volumes:
+      - cassandra-node-2:/var/lib/cassandra:rw
+    restart:
+      on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "nodetool status"]
+      interval: 2m
+      start_period: 2m
+      timeout: 10s
+      retries: 3
+
+  # Cassandra Datacenter 2 Seed Node
+  cassandra-3:
+    image: "cassandra:latest"
+    container_name: "cassandra-3"
+    ports:
+      - 9044:9042
+    networks:
+      - iot-network
+    environment:
+      - CASSANDRA_START_RPC=true
+      - CASSANDRA_RPC_ADDRESS=0.0.0.0
+      - CASSANDRA_LISTEN_ADDRESS=auto
+      - CASSANDRA_BROADCAST_ADDRESS=auto
+      - CASSANDRA_CLUSTER_NAME=my-cluster
+      - CASSANDRA_ENDPOINT_SNITCH=GossipingPropertyFileSnitch
+      - CASSANDRA_DC=my-datacenter-2
+      - CASSANDRA_SEEDS=cassandra-1,cassandra-3
+    depends_on:
+      cassandra-2:
+        condition: service_healthy
+    volumes:
+      - cassandra-node-3:/var/lib/cassandra:rw
+    restart:
+      on-failure
+    healthcheck:
+      test: ["CMD-SHELL", "nodetool status"]
+      interval: 2m
+      start_period: 2m
+      timeout: 10s
+      retries: 3
+
+  # Weather Producer Service
+  weather_producer:
+    build: ./app/weather_producer  # Dockerfile location for the weather producer
+    container_name: weather_producer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_started
+    networks:
+      - iot-network
+
+  # Traffic Producer Service
+  traffic_producer:
+    build: ./app/traffic_producer  # Dockerfile location for the traffic producer
+    container_name: traffic_producer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_started
+    networks:
+      - iot-network
+
+  # Weather Consumer Service
+  weather_consumer:
+    build: ./app/weather_consumer  # Dockerfile location for the weather consumer
+    container_name: weather_consumer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CASSANDRA_HOST: cassandra-1
+    depends_on:
+      kafka:
+        condition: service_started
+      cassandra-1:
+        condition: service_healthy
+    networks:
+      - iot-network
+
+  # Traffic Consumer Service
+  traffic_consumer:
+    build: ./app/traffic_consumer 
+    container_name: traffic_consumer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CASSANDRA_HOST: cassandra-1
+    depends_on:
+      kafka:
+        condition: service_started
+      cassandra-1:
+        condition: service_healthy
+    networks:
+      - iot-network
+
+  # Uruguay Producer Service
+  uruguay_producer:
+    build:
+      context: ./app/uruguay_pressuredata_producer
+    container_name: uruguay_producer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      kafka:
+        condition: service_started
+    networks:
+      - iot-network
+
+  # Uruguay Consumer Service
+  uruguay_consumer:
+    build: ./app/uruguay_pressuredata_consumer
+    container_name: uruguay_consumer
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CASSANDRA_HOST: cassandra-1
+    depends_on:
+      kafka:
+        condition: service_started
+      cassandra-1:
+        condition: service_healthy
+    networks:
+      - iot-network
+
+volumes:
+  cassandra-node-1:
+  cassandra-node-2:
+  cassandra-node-3:

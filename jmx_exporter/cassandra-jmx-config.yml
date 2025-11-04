@@ -1,0 +1,32 @@
+rules:
+  # Capture Cassandra metrics
+  - pattern: 'org.apache.cassandra.metrics<type=(.*), name=(.*)>'
+    name: cassandra_$1_$2
+    labels:
+      cluster: "my-cluster"
+      type: "$1"
+    help: "Cassandra metric $2 of type $1"
+
+  # Capture Garbage Collector metrics
+  - pattern: 'java.lang<type=GarbageCollector, name=(.*)><>CollectionTime'
+    name: jvm_gc_collection_time
+    labels:
+      gc: "$1"
+    help: "Time spent in garbage collection for $1"
+    type: COUNTER
+  - pattern: 'java.lang<type=GarbageCollector, name=(.*)><>CollectionCount'
+    name: jvm_gc_collection_count
+    labels:
+      gc: "$1"
+    help: "Number of garbage collections for $1"
+    type: COUNTER
+
+  # Capture JVM memory usage
+  - pattern: 'java.lang<type=Memory><>HeapMemoryUsage'
+    name: jvm_memory_heap
+    help: "Heap memory usage"
+    type: GAUGE
+  - pattern: 'java.lang<type=Memory><>NonHeapMemoryUsage'
+    name: jvm_memory_non_heap
+    help: "Non-heap memory usage"
+    type: GAUGE
